@@ -46,7 +46,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     def sample_task():
-        sum(range(100000))
+       n = 100000
+       return n * (n - 1) // 2
 
     results = measure_performance(sample_task)
 
