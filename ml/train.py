@@ -12,14 +12,19 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import train_test_split
 
-FEATURES = ["files_changed", "lines_changed", "deps_updated"]
+FEATURES = [
+    "files_changed",
+    "lines_changed",
+    "deps_updated",
+    "test_duration_trend",
+    "author_recent_commits",
+]
 
 df = pd.read_csv("ml/build_history.csv")
 
 X = df[FEATURES]
 y = df["failed"]
 
-# TODO 1: Split data into training and testing sets
 X_train, X_test, y_train, y_test = train_test_split(
     X,
     y,
@@ -28,15 +33,14 @@ X_train, X_test, y_train, y_test = train_test_split(
     random_state=42
 )
 
-# TODO 2: Create two models
 models = {
     "logreg": LogisticRegression(max_iter=5000),
     "forest": RandomForestClassifier(random_state=42)
 }
 
-for name, model in models.items():
+results = {}
 
-    # TODO 3: Train and evaluate models
+for name, model in models.items():
     model.fit(X_train, y_train)
 
     pred = model.predict(X_test)
@@ -51,13 +55,20 @@ for name, model in models.items():
     false_alarm = fp / (fp + tn)
     auc = roc_auc_score(y_test, probabilities)
 
+    results[name] = {
+        "precision": precision,
+        "recall": recall,
+        "false_alarm": false_alarm,
+        "auc": auc,
+    }
+
     print(f"\nModel: {name}")
     print(f"Precision: {precision:.4f}")
     print(f"Recall: {recall:.4f}")
     print(f"False Alarm Rate: {false_alarm:.4f}")
     print(f"ROC-AUC Score: {auc:.4f}")
 
-# TODO 4: Print top 3 Random Forest feature importances
+# Print Random Forest feature importances
 forest = models["forest"]
 
 importances = pd.Series(
@@ -65,12 +76,20 @@ importances = pd.Series(
     index=FEATURES
 ).sort_values(ascending=False)
 
-print("\nTop 3 Random Forest Feature Importances:")
+print("\nRandom Forest Feature Importances:")
 
-for feature, importance in importances.head(3).items():
+for feature, importance in importances.items():
     print(f"{feature}: {importance:.4f}")
 
-# TODO 5: Save Logistic Regression model
-joblib.dump(models["logreg"], "ml/model.joblib")
+# Select the model with the higher ROC-AUC
+best_model_name = max(
+    results,
+    key=lambda name: results[name]["auc"]
+)
 
-print("\nLogistic Regression model saved successfully.")
+best_model = models[best_model_name]
+
+joblib.dump(best_model, "ml/model.joblib")
+
+print(f"\nBest model: {best_model_name}")
+print(f"Saved {best_model_name} as ml/model.joblib")
