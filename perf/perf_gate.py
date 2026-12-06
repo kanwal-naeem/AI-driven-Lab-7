@@ -1,25 +1,65 @@
 
+import json
+import os
 import sys
 
 
-def check_performance(mean_time, baseline):
-    allowed_limit = baseline * 1.20
+def check_performance(current_file, baseline_file):
 
-    print(f"Current mean time: {mean_time:.4f} ms")
-    print(f"Baseline mean time: {baseline:.4f} ms")
-    print(f"Allowed limit: {allowed_limit:.4f} ms")
+    with open(current_file, encoding="utf-8") as file:
+        current = json.load(file)
 
-    if mean_time > allowed_limit:
-        print("PERFORMANCE GATE FAILED: Mean time is more than 20% worse.")
+    with open(baseline_file, encoding="utf-8") as file:
+        baseline = json.load(file)
+
+    thresholds = {
+        "p95": float(os.getenv("P95_THRESHOLD", "10")),
+        "p99": float(os.getenv("P99_THRESHOLD", "20")),
+        "peak_memory": float(os.getenv("MEMORY_THRESHOLD", "15")),
+    }
+
+    labels = {
+        "p95": "P95 latency",
+        "p99": "P99 latency",
+        "peak_memory": "Peak memory",
+    }
+
+    passed = True
+
+    for metric, threshold in thresholds.items():
+
+        current_value = current[metric]
+        baseline_value = baseline[metric]
+
+        allowed = baseline_value * (1 + threshold / 100)
+
+        print(f"\n{labels[metric]}:")
+        print(f"Current: {current_value:.4f}")
+        print(f"Baseline: {baseline_value:.4f}")
+        print(f"Allowed limit: {allowed:.4f}")
+
+        if current_value > allowed:
+            print(f"FAILED: Increase exceeds {threshold}%")
+            passed = False
+        else:
+            print("PASSED")
+
+    if not passed:
+        print("\nPERFORMANCE GATE FAILED.")
         return False
 
-    print("PERFORMANCE GATE PASSED.")
+    print("\nPERFORMANCE GATE PASSED.")
     return True
 
 
 if __name__ == "__main__":
-    current_mean = float(sys.argv[1])
-    baseline_mean = float(sys.argv[2])
 
-    if not check_performance(current_mean, baseline_mean):
+    if len(sys.argv) != 3:
+        print(
+            "Usage: python perf/perf_gate.py "
+            "current.json baseline.json"
+        )
+        sys.exit(1)
+
+    if not check_performance(sys.argv[1], sys.argv[2]):
         sys.exit(1)

@@ -16,7 +16,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]
@@ -114,7 +113,6 @@ jobs:
           script: |
             const fs = require('fs');
             const body = fs.readFileSync('risk_comment.md', 'utf8');
-
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
 
@@ -142,3 +140,34 @@ jobs:
                 body
               });
             }
+
+  performance-gate:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'feature/performance-gate'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+
+      - name: Measure baseline performance
+        run: |
+          python baseline/perf/measure.py --output perf/baseline-ci.json
+
+      - name: Measure current performance
+        run: |
+          python perf/measure.py --output perf/current-ci.json
+
+      - name: Run performance gate
+        run: |
+          python perf/perf_gate.py perf/current-ci.json perf/baseline-ci.json
