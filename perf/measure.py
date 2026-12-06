@@ -7,17 +7,20 @@ import tracemalloc
 
 
 def measure_performance(func, runs=100):
-    """Measure latency percentiles and peak memory usage."""
+    """Measure latency percentiles and workload peak memory."""
     times = []
+
+    func()
+
+    for _ in range(runs):
+        start = time.perf_counter()
+        func()
+        end = time.perf_counter()
+        times.append((end - start) * 1000)
 
     tracemalloc.start()
     try:
-        for _ in range(runs):
-            start = time.perf_counter()
-            func()
-            end = time.perf_counter()
-            times.append((end - start) * 1000)
-
+        func()
         _, peak_memory = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
@@ -35,16 +38,15 @@ def measure_performance(func, runs=100):
     }
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--output", default="perf/current.json")
-args = parser.parse_args()
-
-PRECOMPUTED_TOTAL = 100000 * 99999 // 2
+def sample_task():
+    n = 100000
+    return n * (n - 1) // 2
 
 
 if __name__ == "__main__":
-    def sample_task():
-        return PRECOMPUTED_TOTAL
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", default="perf/current.json")
+    args = parser.parse_args()
 
     results = measure_performance(sample_task)
 
