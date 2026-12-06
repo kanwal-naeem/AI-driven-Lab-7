@@ -1,3 +1,4 @@
+
 name: Python CI
 
 'on':
@@ -7,6 +8,10 @@ name: Python CI
   pull_request:
     branches:
       - develop
+
+permissions:
+  contents: read
+  pull-requests: write
 
 jobs:
   build:
@@ -28,10 +33,112 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install flake8 pytest
+          pip install -r requirements.txt
 
       - name: Run Flake8
         run: flake8 .
 
       - name: Run Pytest
         run: python -m pytest
+
+  risk-report:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Get PR metadata
+        id: pr-metadata
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const files = await github.paginate(
+              github.rest.pulls.listFiles,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.issue.number
+              }
+            );
+
+            const deps = files.some(file =>
+              /(^|\/)(requirements.*\.txt|pyproject\.toml|Pipfile|poetry\.lock)$/.test(file.filename)
+            ) ? 1 : 0;
+
+            const totalLines = files.reduce(
+              (sum, file) => sum + file.additions + file.deletions,
+              0
+            );
+
+            core.setOutput("deps_updated", String(deps));
+            core.setOutput("changed_lines", String(totalLines));
+
+      - name: Generate ML risk report
+        env:
+          PR_FILES: ${{ github.event.pull_request.changed_files }}
+          PR_LINES: ${{ steps.pr-metadata.outputs.changed_lines }}
+          PR_COMMITS: ${{ github.event.pull_request.commits }}
+          DEPS_UPDATED: ${{ steps.pr-metadata.outputs.deps_updated }}
+        run: |
+          python ml/predict_risk.py \
+            --files "$PR_FILES" \
+            --lines "$PR_LINES" \
+            --deps "$DEPS_UPDATED" \
+            --duration 0 \
+            --author "$PR_COMMITS" > risk_prediction.txt
+
+          {
+            echo "<!-- ml-risk-report -->"
+            echo "## ML Build Risk Report"
+            echo ""
+            cat risk_prediction.txt
+            echo ""
+            echo "> Duration trend uses a neutral value of 0. Author activity uses the PR commit count as a proxy."
+          } > risk_comment.md
+
+      - name: Post or update PR comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('risk_comment.md', 'utf8');
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              { owner, repo, issue_number }
+            );
+
+            const existing = comments.find(comment =>
+              comment.body.includes('<!-- ml-risk-report -->')
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body
+              });
+            }
