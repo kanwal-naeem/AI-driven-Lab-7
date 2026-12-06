@@ -9,7 +9,11 @@ pipeline {
     stages {
         stage('Install Dependencies') {
             steps {
-                sh 'python3 -m pip install -r requirements.txt'
+                sh '''
+                    python3 -m venv .venv
+                    .venv/bin/python -m pip install --upgrade pip
+                    .venv/bin/python -m pip install -r requirements.txt
+                '''
             }
         }
 
@@ -25,7 +29,7 @@ pipeline {
                     fi
 
                     if [ -n "$CHANGED_FILES" ]; then
-                        python3 ml/select_tests.py $CHANGED_FILES > selected-tests.txt
+                        .venv/bin/python ml/select_tests.py $CHANGED_FILES > selected-tests.txt
                     else
                         echo "python -m pytest" > selected-tests.txt
                     fi
@@ -33,7 +37,7 @@ pipeline {
                     echo "Selected tests:"
                     cat selected-tests.txt
 
-                    DIFF_STATS=$(git diff --numstat origin/develop...HEAD)
+                    DIFF_STATS=$(git diff --numstat origin/develop...HEAD || true)
 
                     FILES=$(echo "$DIFF_STATS" | awk 'NF {count++} END {print count+0}')
                     LINES=$(echo "$DIFF_STATS" | awk '{added+=$1; deleted+=$2} END {print added+deleted}')
@@ -42,7 +46,7 @@ pipeline {
 
                     COMMITS=$(git rev-list --count origin/develop..HEAD)
 
-                    python3 ml/predict_risk.py \
+                    .venv/bin/python ml/predict_risk.py \
                         --files "$FILES" \
                         --lines "$LINES" \
                         --deps "$DEPS" \
@@ -59,7 +63,7 @@ pipeline {
                 stage('Lint') {
                     steps {
                         sh '''
-                            python3 -m flake8 app tests ml perf
+                            .venv/bin/python -m flake8 app tests ml perf
                         '''
                     }
                 }
@@ -69,7 +73,7 @@ pipeline {
                         script {
                             def testCommand = readFile('selected-tests.txt')
                                 .trim()
-                                .replaceFirst(/^python /, 'python3 ')
+                                .replaceFirst(/^python /, '.venv/bin/python ')
 
                             sh testCommand
                         }
@@ -79,8 +83,7 @@ pipeline {
                 stage('Security Audit') {
                     steps {
                         sh '''
-                            python3 -m pip install pip-audit
-                            pip-audit -r requirements.txt
+                            .venv/bin/python -m pip_audit -r requirements.txt
                         '''
                     }
                 }
@@ -97,20 +100,20 @@ pipeline {
 
             steps {
                 sh '''
-                    git fetch origin "$CHANGE_TARGET"
+                    git fetch origin "$CHANGE_TARGET:refs/remotes/origin/$CHANGE_TARGET"
 
                     rm -rf baseline
                     mkdir baseline
 
                     git archive "origin/$CHANGE_TARGET" | tar -x -C baseline
 
-                    python3 baseline/perf/measure.py \
+                    .venv/bin/python baseline/perf/measure.py \
                         --output perf/baseline-jenkins.json
 
-                    python3 perf/measure.py \
+                    .venv/bin/python perf/measure.py \
                         --output perf/current-jenkins.json
 
-                    python3 perf/perf_gate.py \
+                    .venv/bin/python perf/perf_gate.py \
                         perf/current-jenkins.json \
                         perf/baseline-jenkins.json
                 '''
