@@ -39,8 +39,7 @@ def measure_performance(func, runs=100):
 
 
 def sample_task():
-    n = 100000
-    return n * (n - 1) // 2
+    return sum(range(1000000))
 
 
 if __name__ == "__main__":
