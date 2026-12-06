@@ -20,7 +20,7 @@ pipeline {
         stage('Prepare Reports') {
             steps {
                 sh '''
-                    git fetch origin develop
+                    git fetch origin +refs/heads/develop:refs/remotes/origin/develop
 
                     CHANGED_FILES=$(git diff --name-only origin/develop...HEAD || true)
 
@@ -37,7 +37,7 @@ pipeline {
                     echo "Selected tests:"
                     cat selected-tests.txt
 
-                    DIFF_STATS=$(git diff --numstat origin/develop...HEAD || true)
+                    DIFF_STATS=$(git diff --numstat origin/develop...HEAD)
 
                     FILES=$(echo "$DIFF_STATS" | awk 'NF {count++} END {print count+0}')
                     LINES=$(echo "$DIFF_STATS" | awk '{added+=$1; deleted+=$2} END {print added+deleted}')
@@ -100,7 +100,8 @@ pipeline {
 
             steps {
                 sh '''
-                    git fetch origin "$CHANGE_TARGET:refs/remotes/origin/$CHANGE_TARGET"
+                    git fetch origin \
+                        "+refs/heads/$CHANGE_TARGET:refs/remotes/origin/$CHANGE_TARGET"
 
                     rm -rf baseline
                     mkdir baseline
